@@ -561,6 +561,7 @@ function renderStudy(mode) {
         <button class="btn study-btn" data-act="study">공부하겠음</button>
         <button class="btn know-btn" data-act="know">알고있음</button>
       </footer>
+      <p class="kbd-help">Space 뜻 · Shift 발음 · → 알고있음 · ← 공부하겠음 · Z 되돌리기</p>
       <div class="subactions">
         <button class="link" data-act="undo" ${canUndo ? '' : 'disabled'}>↶ 되돌리기</button>
         <button class="link toggle" data-act="autospeak" aria-pressed="${autoSpeak}">🔊 자동 발음 ${autoSpeak ? '켜짐' : '꺼짐'}</button>
@@ -771,7 +772,7 @@ function showSettings() {
       <label class="btn">불러오기<input type="file" accept="application/json,.json" data-act="import" hidden></label>
     </div>
     <h3>키보드</h3>
-    <p class="help">Space 뒤집기 · → 알고있음 · ← 공부하겠음 · Z 되돌리기 · S 발음 · Esc 목록</p>
+    <p class="help">Space 뜻 보기 · Shift(또는 S · ↑) 발음 · → 알고있음 · ← 공부하겠음 · Z 되돌리기 · Esc 목록</p>
     <h3>초기화</h3>
     <button class="btn danger wide" data-act="reset-all">모든 진도 지우기</button>
     <button class="btn wide" data-act="close">닫기</button>`);
@@ -954,16 +955,39 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (!currentEntry() || e.metaKey || e.ctrlKey || e.altKey) return;
-  const k = e.key.toLowerCase();
-  if (k === ' ' || k === 'enter') flip();
-  else if (k === 'arrowright') doAnswer(true);
-  else if (k === 'arrowleft') doAnswer(false);
-  else if (k === 'z' || k === 'backspace') undo();
-  else if (k === 's') speak(currentEntry()?.w.reading);
-  else if (k === 'escape') go('#/');
+  if (e.repeat && e.code !== 'ArrowRight' && e.code !== 'ArrowLeft') return e.preventDefault();
+  // e.key가 아니라 e.code로 본다 — 한글 입력 상태에서는 S가 'ㄴ', Z가 'ㅋ'로 들어와 안 먹었다
+  const c = e.code;
+  if (c === 'Space' || c === 'Enter' || c === 'NumpadEnter' || c === 'ArrowDown') flip();
+  else if (c === 'ArrowRight') doAnswer(true);
+  else if (c === 'ArrowLeft') doAnswer(false);
+  else if (c === 'KeyZ' || c === 'Backspace') undo();
+  else if (c === 'KeyS' || c === 'ArrowUp' || c === 'ShiftLeft' || c === 'ShiftRight') speak(currentEntry()?.w.reading);
+  else if (c === 'Escape') go('#/');
   else return;
   e.preventDefault();
+  document.activeElement?.blur?.(); // 마우스로 누른 버튼에 초점이 남아 Space가 그 버튼을 또 누르지 않게
 });
+
+// iPhone 두 번 눌러 확대 막기 — CSS touch-action만으로는 안 막혔다.
+// 0.35초 안에 두 번째로 누르면 확대 동작을 막고, 그 누름은 클릭으로 대신 전한다.
+let lastTouchEnd = 0;
+let tapStart = null;
+document.addEventListener('touchstart', (e) => {
+  tapStart = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+}, { passive: true });
+document.addEventListener('touchend', (e) => {
+  const now = Date.now();
+  const quick = now - lastTouchEnd < 350;
+  lastTouchEnd = now;
+  if (!quick || !tapStart || e.touches.length || e.changedTouches.length !== 1) return;
+  const p = e.changedTouches[0];
+  if (Math.abs(p.clientX - tapStart.x) > 10 || Math.abs(p.clientY - tapStart.y) > 10) return; // 끌기 · 스크롤은 그대로
+  const t = e.target;
+  if (t.closest?.('input, textarea, select')) return;
+  e.preventDefault();
+  t.closest?.('button, a, label, [data-act], .card')?.click();
+}, { passive: false });
 
 // 카드 스와이프: 오른쪽 = 알고있음, 왼쪽 = 공부하겠음
 let touch = null;
