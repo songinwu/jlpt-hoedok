@@ -508,6 +508,7 @@ function cardHtml(w, show, tag) {
         <p class="meaning">${esc(meaningOf(w))}</p>
         ${pair.length ? `<p class="pair">≒ <span lang="ja">${esc(pair.join('・'))}</span></p>` : ''}
         <p class="pos">${meta}</p>
+        ${hanjaLine(w.word)}
         ${gichul}
       </div>`
     : '<p class="hint">탭하면 읽기·뜻</p>';
@@ -518,6 +519,24 @@ function cardHtml(w, show, tag) {
       ${back}
       <button class="speak" data-act="speak" aria-label="발음 듣기">🔊</button>
     </div>`;
+}
+
+// 한자 음훈 (hanja.json — scripts/make_hanja.py로 만든다). 못 받아도 카드는 그대로 보인다.
+let hanja = {};
+fetch('./hanja.json')
+  .then((r) => (r.ok ? r.json() : {}))
+  .then((j) => {
+    hanja = j;
+    if (idx && (revealed || state?.settings?.glasses)) render();
+  })
+  .catch(() => {});
+
+function hanjaLine(word) {
+  const items = [...new Set(word)].filter((c) => hanja[c]).map((c) => {
+    const { h, o } = hanja[c];
+    return `<li><span class="kj" lang="ja">${esc(c)}</span>${o ? `<span class="old">${esc(o)}</span>` : ''} ${esc(h.join(' · '))}</li>`;
+  });
+  return items.length ? `<ul class="hanja">${items.join('')}</ul>` : '';
 }
 
 function renderStudy(mode) {

@@ -208,6 +208,11 @@ h2 { margin: 24px 0 8px; color: var(--muted); font-size: 13px; font-weight: 700;
 .pos { margin: 0; color: var(--muted); font-size: 13px; }
 .pair { margin: 0; font-size: 16px; }
 .pair span { font-weight: 600; }
+.hanja { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; font-size: 14px; color: var(--muted); }
+.hanja .kj { font-size: 17px; color: var(--text); margin-right: 2px; }
+.hanja .old { font-size: 12px; margin-right: 2px; }
+.hanja .old::before { content: "("; }
+.hanja .old::after { content: ")"; }
 .gichul {
   align-self: center;
   margin: 4px 0 0;
