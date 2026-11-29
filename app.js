@@ -508,7 +508,7 @@ function cardHtml(w, show, tag) {
         <p class="meaning">${esc(meaningOf(w))}</p>
         ${pair.length ? `<p class="pair">≒ <span lang="ja">${esc(pair.join('・'))}</span></p>` : ''}
         <p class="pos">${meta}</p>
-        ${hanjaLine(w.word)}
+        ${hanjaLine(w)}
         ${gichul}
       </div>`
     : '<p class="hint">탭하면 읽기·뜻</p>';
@@ -531,10 +531,81 @@ fetch('./hanja.json')
   })
   .catch(() => {});
 
-function hanjaLine(word) {
-  const items = [...new Set(word)].filter((c) => hanja[c]).map((c) => {
+// ── 이 단어에서 각 한자가 어떻게 읽혔나 ──
+// 단어 읽기(가나)를 한자마다 나눈다. 한자 사전의 음독 · 훈독 어간에 연탁(か→が)과 촉음(かく→かっ)을 더해 맞춰 보고,
+// 끝까지 맞으면 그 나눔을 쓴다. 今日(きょう)처럼 한자별로 나눌 수 없는 읽기는 읽기를 보여 주지 않는다.
+const toHira = (t) => t.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+const toKata = (t) => t.replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60));
+const isKanji = (c) => /[一-鿿々]/.test(c);
+const VOICED = { か: 'が', き: 'ぎ', く: 'ぐ', け: 'げ', こ: 'ご', さ: 'ざ', し: 'じ', す: 'ず', せ: 'ぜ', そ: 'ぞ', た: 'だ', ち: 'ぢ', つ: 'づ', て: 'で', と: 'ど', は: 'ば', ひ: 'び', ふ: 'ぶ', へ: 'べ', ほ: 'ぼ' };
+const I_ROW = { う: 'い', く: 'き', ぐ: 'ぎ', す: 'し', つ: 'ち', ぬ: 'に', ぶ: 'び', む: 'み', る: 'り' };
+const HALF = { は: 'ぱ', ひ: 'ぴ', ふ: 'ぷ', へ: 'ぺ', ほ: 'ぽ' };
+
+function yomiCandidates(c) {
+  const e = hanja[c];
+  if (!e) return [];
+  const out = [];
+  const add = (r, type) => {
+    if (!r) return;
+    const forms = [r];
+    if (VOICED[r[0]]) forms.push(VOICED[r[0]] + r.slice(1));
+    if (r[0] === 'ち' || r[0] === 'つ') forms.push((r[0] === 'ち' ? 'じ' : 'ず') + r.slice(1)); // 年中 ねんじゅう
+    if (HALF[r[0]]) forms.push(HALF[r[0]] + r.slice(1));
+    for (const f of [...forms]) if (f.length > 1 && 'つくちきり'.includes(f.at(-1))) forms.push(f.slice(0, -1) + 'っ');
+    for (const f of forms) out.push({ r: f, type });
+  };
+  for (const r of e.on ?? []) add(toHira(r), 'on');
+  for (const k of e.kun ?? []) {
+    const [stem, oku = ''] = k.split('.');
+    add(stem, 'kun');
+    // 送り仮名를 생략해 쓰는 낱말(入口 いりぐち · 受付 うけつけ · 答 こたえ)을 위해 連用形도 넣는다
+    if (oku) {
+      const body = stem + oku.slice(0, -1);
+      if (oku.length > 1 || oku === 'る') add(body, 'kun');
+      if (I_ROW[oku.at(-1)]) add(body + I_ROW[oku.at(-1)], 'kun');
+    }
+  }
+  return out.sort((a, b) => b.r.length - a.r.length); // 긴 것부터 — 「うまれ」를 「う」보다 먼저
+}
+
+function splitReading(word, reading) {
+  const w = [...word];
+  const r = toHira(reading.replace(/[～〜\s]/g, ''));
+  const memo = new Map();
+  const go = (i, j) => {
+    if (i === w.length) return j === r.length ? [] : null;
+    const key = i * 1000 + j;
+    if (memo.has(key)) return memo.get(key);
+    let res = null;
+    const c = w[i];
+    if (!isKanji(c)) {
+      if (toHira(c) === r[j]) res = go(i + 1, j + 1);
+      else if ('～〜・ '.includes(c)) res = go(i + 1, j);
+    } else {
+      const base = c === '々' && i > 0 ? w[i - 1] : c;
+      for (const cand of yomiCandidates(base)) {
+        if (!r.startsWith(cand.r, j)) continue;
+        const rest = go(i + 1, j + cand.r.length);
+        if (rest) { res = [{ c, ...cand }, ...rest]; break; }
+      }
+    }
+    memo.set(key, res);
+    return res;
+  };
+  return go(0, 0);
+}
+
+function hanjaLine(w) {
+  const parts = splitReading(w.word, w.reading ?? '') ?? [];
+  const read = new Map();
+  for (const p of parts) if (p.c !== '々' && !read.has(p.c)) read.set(p.c, p);
+  const items = [...new Set(w.word)].filter((c) => hanja[c]).map((c) => {
     const { h, o } = hanja[c];
-    return `<li><span class="kj" lang="ja">${esc(c)}</span>${o ? `<span class="old">${esc(o)}</span>` : ''} ${esc(h.join(' · '))}</li>`;
+    const p = read.get(c);
+    const yomi = p
+      ? ` <span class="yomi" lang="ja">${esc(p.type === 'on' ? toKata(p.r) : p.r)}</span><span class="ytype">${p.type === 'on' ? '음' : '훈'}</span>`
+      : '';
+    return `<li><span class="kj" lang="ja">${esc(c)}</span>${o ? `<span class="old">${esc(o)}</span>` : ''} ${esc(h.join(' · '))}${yomi}</li>`;
   });
   return items.length ? `<ul class="hanja">${items.join('')}</ul>` : '';
 }
