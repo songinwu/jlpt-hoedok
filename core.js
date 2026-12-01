@@ -13,6 +13,7 @@ export const WEAK_ENTER = 2; // 첫눈에 모른 횟수가 이만큼 쌓이면 �
 export const WEAK_LEAVE = 2; // 약점 단어를 첫눈에 연속 이만큼 맞히면 졸업
 export const SETS_PER_DAY = 2; // 예상 완주일 계산용
 export const ASSUMED_MISS = 30; // 세트 기록이 없을 때 예상 완주일에 쓰는 '세트당 넘어가는 단어 수'
+export const GRAMMAR_SET = { target: 30, minNew: 15, confuse: 5, assumedMiss: 10 }; // 문법 세트는 작게
 export const REVIEW_SCOPES = [
   ['all', '전체'],
   ['seen', '지금까지 본 단어'],
@@ -24,13 +25,14 @@ export const REVIEW_SCOPES = [
   ['weak', '약점'],
   ['hw-N3', '한권 N3'],
   ['hw-N2', '한권 N2'],
+  ['gr', 'N2 문법'],
 ];
 
 /**
  * data: words.json (tanos N5~N2, 공개).
  * gichul: 기출 파일 (개인용, 기기 안에만) — { tags: {id: [[급수, 유형]]}, words: [기출에만 있는 단어], pairs: {id: [id]} }
  */
-export function buildIndex(data, gichul = null) {
+export function buildIndex(data, gichul = null, grammar = null) {
   const level = new Map(data.books.map((b) => [b.id, b.level]));
   const byId = new Map();
   const levelOf = new Map();
@@ -60,7 +62,20 @@ export function buildIndex(data, gichul = null) {
     }))
     .filter((b) => b.ids.length);
   const focus = books.length ? { title: f.title ?? '집중 단어장', books, set: new Set(books.flatMap((b) => b.ids)) } : null;
-  return { byId, levelOf, order, tags, pairs, focus, extra: gichul?.words?.length ?? 0 };
+  // 문법 (grammar.json, 공개) — 단어장(order)에는 넣지 않고 자기 섹션(트랙)에서만 돈다. 세트는 작게.
+  let gram = null;
+  if (grammar?.items?.length) {
+    for (const g of grammar.items) {
+      byId.set(g.id, g);
+      levelOf.set(g.id, '문법');
+    }
+    const ids = grammar.items.map((g) => g.id);
+    gram = {
+      key: grammar.key ?? 'G', title: grammar.title ?? '문법', ids, set: new Set(ids),
+      day: new Map(), meaning: new Map(), size: GRAMMAR_SET,
+    };
+  }
+  return { byId, levelOf, order, tags, pairs, focus, grammar: gram, extra: gichul?.words?.length ?? 0 };
 }
 
 /** 집중 단어장 모드인가 (파일에 focus가 있고 설정에서 끄지 않았을 때) */
@@ -69,7 +84,18 @@ export function focusOn(state, idx) {
 }
 
 export function focusBook(idx, key) {
-  return key ? idx.focus?.books.find((b) => b.key === key) ?? null : null;
+  if (!key) return null;
+  if (idx.grammar?.key === key) return idx.grammar;
+  return idx.focus?.books.find((b) => b.key === key) ?? null;
+}
+
+/** 세트 크기 — 책에 size가 있으면 그것(문법), 없으면 단어 기본값 */
+function sizeOf(idx, key) {
+  const z = focusBook(idx, key)?.size;
+  return {
+    target: z?.target ?? SET_TARGET, minNew: z?.minNew ?? SET_MIN_NEW,
+    confuse: z?.confuse ?? SET_CONFUSE, assumedMiss: z?.assumedMiss ?? ASSUMED_MISS,
+  };
 }
 
 /**
@@ -166,7 +192,7 @@ export function ensureDeck(state, idx, rng = Math.random) {
     const first = rest.filter((id) => idx.tags.has(id));
     d.order = [...d.order.slice(0, d.next), ...first, ...rest.filter((id) => !idx.tags.has(id))];
   }
-  for (const b of idx.focus?.books ?? []) {
+  for (const b of [...(idx.focus?.books ?? []), ...(idx.grammar ? [idx.grammar] : [])]) {
     // 꺼낸 단어는 그대로, 나머지는 파일의 DAY 순서대로 (파일을 다시 불러와도 진도가 유지된다)
     const f = trackOf(state, b.key).deck;
     const used = f.order.slice(0, f.next).filter((id) => b.set.has(id) && idx.byId.has(id));
@@ -280,11 +306,12 @@ export function planNextSet(state, idx, key = null) {
   const carry = [...new Set(t.carry)].filter((id) => idx.byId.has(id) && (!only || only.has(id)));
   const deck = t.deck;
   const left = deck.order.length - deck.next;
-  const nConfuse = left > 0 ? SET_CONFUSE : Math.max(SET_CONFUSE, SET_TARGET - carry.length);
+  const z = sizeOf(idx, key);
+  const nConfuse = left > 0 ? z.confuse : Math.max(z.confuse, z.target - carry.length);
   // 전체 리뷰에서 먼저 본 단어가 곧 새 단어로 나올 수 있으니 그 구간도 뺀다 (한 세트에 두 번 들어가지 않게)
-  const upcoming = deck.order.slice(deck.next, deck.next + SET_TARGET);
+  const upcoming = deck.order.slice(deck.next, deck.next + z.target);
   const confuse = pickConfusing(state, idx, nConfuse, new Set([...carry, ...upcoming]), key);
-  const nFresh = Math.min(left, Math.max(SET_MIN_NEW, SET_TARGET - carry.length - confuse.length));
+  const nFresh = Math.min(left, Math.max(z.minNew, z.target - carry.length - confuse.length));
   const fresh = deck.order.slice(deck.next, deck.next + nFresh);
   return { carry, fresh, confuse };
 }
@@ -380,6 +407,7 @@ export function reviewIds(state, idx, scope) {
   if (scope === 'seen') return idx.order.filter((id) => state.words[id]?.last);
   if (scope === 'weak') return weakIds(state, idx);
   if (scope === 'gichul') return idx.order.filter((id) => idx.tags.has(id));
+  if (scope === 'gr') return idx.grammar?.ids ?? [];
   if (scope.startsWith('hw-')) return focusBook(idx, scope.slice(3))?.ids ?? [];
   return idx.order.filter((id) => idx.levelOf.get(id) === scope);
 }
@@ -419,13 +447,14 @@ export function answerReview(state, idx, known, { now = new Date() } = {}) {
 export function stats(state, idx, key = null) {
   let seen = 0;
   let weak = 0;
+  const gram = idx.grammar?.set;
   for (const [id, w] of Object.entries(state.words)) {
-    if (!idx.byId.has(id)) continue;
+    if (!idx.byId.has(id) || gram?.has(id)) continue; // 문법은 단어 수에 넣지 않는다
     if (w.last) seen += 1;
     if (w.weak) weak += 1;
   }
   const deck = trackOf(state, key).deck;
-  return { total: idx.byId.size, seen, weak, newLeft: deck.order.length - deck.next };
+  return { total: idx.byId.size - (gram?.size ?? 0), seen, weak, newLeft: deck.order.length - deck.next };
 }
 
 /**
@@ -437,8 +466,9 @@ export function finishDate(state, idx, now = new Date(), key = null) {
   const left = t.deck.order.length - t.deck.next;
   if (left <= 0) return null;
   const log = t.missLog ?? [];
-  const miss = log.length ? log.reduce((a, b) => a + b, 0) / log.length : ASSUMED_MISS;
-  const perSet = Math.max(SET_MIN_NEW, Math.round(SET_TARGET - SET_CONFUSE - miss));
+  const z = sizeOf(idx, key);
+  const miss = log.length ? log.reduce((a, b) => a + b, 0) / log.length : z.assumedMiss;
+  const perSet = Math.max(z.minNew, Math.round(z.target - z.confuse - miss));
   const sets = Math.ceil(left / perSet);
   const doneToday = state.daily[today(now)]?.sets ?? 0;
   const todaySlots = Math.max(0, SETS_PER_DAY - doneToday - (t.set ? 1 : 0));

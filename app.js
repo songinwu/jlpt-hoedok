@@ -29,6 +29,7 @@ const $toast = document.getElementById('toast');
 
 let idx; // 단어장 색인 (words.json + 기출 파일)
 let wordsData; // words.json 원본 — 기출 파일을 넣고 뺄 때 색인을 다시 만든다
+let grammarData = null; // grammar.json — 문법 150 섹션
 let state; // 진도 (localStorage)
 let undoStack = []; // { hash, snap } — 답하기 직전 상태 전체
 let revealed = false;
@@ -421,9 +422,10 @@ function renderHome() {
   const sub = focus
     ? `${esc(idx.focus.title)} ${idx.focus.books.map((b) => `${esc(b.key)} ${num(b.ids.length)}`).join(' · ')}만 보는 중`
     : `N5~N2 ${num(st.total - idx.extra)}단어${idx.extra ? ` + 기출 ${num(idx.extra)}` : ''}`;
-  const sections = focus
+  const sections = (focus
     ? idx.focus.books.map((b) => `<h2>${esc(b.title)}</h2>${setSection(b.key)}`).join('')
-    : setSection(null);
+    : setSection(null))
+    + (idx.grammar ? `<h2>${esc(idx.grammar.title)}</h2>${setSection(idx.grammar.key)}` : '');
 
   $app.innerHTML = `
     <header class="home-head">
@@ -466,9 +468,10 @@ function setSection(key) {
   const fin = finishDate(state, idx, new Date(), key);
   let pace = fin
     ? `하루 ${SETS_PER_DAY}세트면 <b>${fin.date.getMonth() + 1}월 ${fin.date.getDate()}일</b>에 새 단어를 다 봐요 · 남은 새 단어 ${num(left)}`
-      + (fin.assumed ? ` · 세트마다 ${ASSUMED_MISS}개씩 넘어간다고 가정` : ` · 세트당 새 단어 약 ${fin.perSet}개`)
+      + (fin.assumed ? ` · 세트마다 ${focusBook(idx, key)?.size?.assumedMiss ?? ASSUMED_MISS}개씩 넘어간다고 가정` : ` · 세트당 새 단어 약 ${fin.perSet}개`)
     : '새 단어를 모두 봤어요. 이제 세트는 넘어온·헷갈림 단어로 채워져요.';
   const book = focusBook(idx, key);
+  if (book && book === idx.grammar) pace = pace.replaceAll('새 단어', '새 문법').replaceAll('단어로', '문법으로');
   if (book) {
     const nextDay = book.day.get(t.deck.order[t.deck.next]);
     pace += `<br>${num(t.deck.next)}/${num(book.ids.length)}${nextDay ? ` · 다음 세트는 ${esc(dayLabel(nextDay))}부터` : ''}`;
@@ -496,7 +499,7 @@ function wordClass(word) {
 function cardHtml(w, show, tag) {
   const noteJa = w.note && !HANGUL.test(w.note) ? `<p class="note" lang="ja">${esc(w.note)}</p>` : '';
   const level = idx.levelOf.get(w.id);
-  const meta = [w.pos, level === '기출' || level === '한권' ? '' : level, daysOf(w.id),
+  const meta = [w.pos, level === '기출' || level === '한권' || level === '문법' ? '' : level, daysOf(w.id),
     w.note && HANGUL.test(w.note) ? w.note : '', tag]
     .filter(Boolean).map(esc).join(' · ');
   const tags = idx.tags.get(w.id);
@@ -504,11 +507,14 @@ function cardHtml(w, show, tag) {
   const pair = (idx.pairs.get(w.id) ?? []).map((id) => idx.byId.get(id)?.word).filter(Boolean);
   const back = show
     ? `<div class="back">
-        ${w.reading !== w.word ? `<p class="reading" lang="ja">${esc(w.reading)}</p>` : ''}
+        ${w.reading !== w.word && !w.form ? `<p class="reading" lang="ja">${esc(w.reading)}</p>` : ''}
         <p class="meaning">${esc(meaningOf(w))}</p>
         ${pair.length ? `<p class="pair">≒ <span lang="ja">${esc(pair.join('・'))}</span></p>` : ''}
         <p class="pos">${meta}</p>
-        ${hanjaLine(w)}
+        ${w.form ? `<p class="g-form">접속 · ${esc(w.form)}</p>` : ''}
+        ${w.example ? `<p class="g-ex" lang="ja">${esc(w.example)}</p>` : ''}
+        ${w.memo ? `<p class="g-memo">${esc(w.memo)}</p>` : ''}
+        ${w.form ? '' : hanjaLine(w)}
         ${gichul}
       </div>`
     : '<p class="hint">탭하면 읽기·뜻</p>';
@@ -890,7 +896,7 @@ function loadGichul() {
 
 /** 기출 파일을 넣거나(obj) 빼고(null) 색인·덱을 다시 맞춘다. */
 function applyGichul(obj, { quiet = false } = {}) {
-  idx = buildIndex(wordsData, obj);
+  idx = buildIndex(wordsData, obj, grammarData);
   pruneState(state, idx);
   ensureDeck(state, idx);
   undoStack = [];
@@ -1136,7 +1142,12 @@ async function init() {
     $app.innerHTML = '<p class="loading">단어장을 불러오지 못했어요. 새로고침해 보세요.</p>';
     return;
   }
-  idx = buildIndex(wordsData, loadGichul());
+  try {
+    grammarData = await (await fetch('./grammar.json')).json();
+  } catch {
+    grammarData = null; // 못 받아도 단어는 그대로
+  }
+  idx = buildIndex(wordsData, loadGichul(), grammarData);
   pruneState(state, idx);
   ensureDeck(state, idx);
   save();
