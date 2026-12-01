@@ -1142,11 +1142,6 @@ async function init() {
     $app.innerHTML = '<p class="loading">단어장을 불러오지 못했어요. 새로고침해 보세요.</p>';
     return;
   }
-  try {
-    grammarData = await (await fetch('./grammar.json')).json();
-  } catch {
-    grammarData = null; // 못 받아도 단어는 그대로
-  }
   idx = buildIndex(wordsData, loadGichul(), grammarData);
   pruneState(state, idx);
   ensureDeck(state, idx);

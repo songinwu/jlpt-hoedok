@@ -64,6 +64,7 @@ export function buildIndex(data, gichul = null, grammar = null) {
   const focus = books.length ? { title: f.title ?? '집중 단어장', books, set: new Set(books.flatMap((b) => b.ids)) } : null;
   // 문법 (grammar.json, 공개) — 단어장(order)에는 넣지 않고 자기 섹션(트랙)에서만 돈다. 세트는 작게.
   let gram = null;
+  grammar ??= gichul?.grammar ?? null; // 문법은 비공개 기출 파일 안에 있다 (2026-12-01부터)
   if (grammar?.items?.length) {
     for (const g of grammar.items) {
       byId.set(g.id, g);
