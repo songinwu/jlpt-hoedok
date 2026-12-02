@@ -370,3 +370,4 @@ h2 { margin: 24px 0 8px; color: var(--muted); font-size: 13px; font-weight: 700;
 .g-form { margin: 6px 0 0; font-size: 14px; color: var(--muted); }
 .g-ex { margin: 6px 0 0; font-size: 16px; line-height: 1.5; }
 .g-memo { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+.g-reading { margin: 0 0 -4px; font-size: 15px; color: var(--muted); }

@@ -11,6 +11,7 @@ import {
 const STORE_KEY = 'jlpt-hoedok-v1'; // 키는 그대로 두고 안의 version으로 형식을 구분한다 (v1 → v2 자동 이전)
 const GICHUL_KEY = 'jlpt-hoedok-gichul'; // 기출 파일(책 내용) — 이 기기 안에만, 저장소에는 없다
 const HANGUL = /[가-힣]/;
+const KANJI = /[一-鿿]/;
 const SCOPE_LABEL = Object.fromEntries(REVIEW_SCOPES);
 const TAG_LABEL = { carry: '지난 세트에서 넘어옴', confuse: '헷갈림 복습' };
 /** 집중 단어장 파일이 있으면 그 책의 뜻을 보여 준다 (지금 돌리는 책 → 다른 책 → 원래 뜻) */
@@ -520,6 +521,7 @@ function cardHtml(w, show, tag) {
     : '<p class="hint">탭하면 읽기·뜻</p>';
   return `
     <div class="card${show ? ' revealed' : ''}" data-act="flip" role="button" tabindex="0" aria-label="카드 뒤집기">
+      ${w.form && KANJI.test(w.word) ? `<p class="g-reading" lang="ja">${esc(w.reading)}</p>` : ''}
       <p class="word ${wordClass(w.word)}" lang="ja">${esc(w.word)}</p>
       ${noteJa}
       ${back}
