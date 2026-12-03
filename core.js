@@ -529,3 +529,165 @@ export function unknownDeckIds(state, idx) {
   const ids = [...(state?.deck?.order ?? []), ...Object.values(state?.tracks ?? {}).flatMap((t) => t.deck?.order ?? [])];
   return ids.filter((id) => !idx.byId.has(id)).length;
 }
+
+// ── 문법 빈칸 문제 (2026-12-04) ──
+// 예문 「返したあげく: 반복한 끝에 · …」에서 문법 부분을 （　）로 비우고, 다른 문법 3개를 섞어 4지선다를 만든다.
+// 같은 문법이면 매번 같은 문제가 나오도록 id로 시드를 잡는다 (뒤집거나 다시 그려도 보기가 안 바뀐다).
+const stripTilde = (s) => String(s ?? '').replace(/[～〜~]/g, '').trim();
+
+/** 문법 표제어에서 예문 안에 나올 수 있는 모양들 — 「~うえ(で)」→ うえで·うえ, 「~ものか/もんか」→ ものか·もんか */
+export function grammarSurfaces(g) {
+  const out = new Set();
+  const addVariants = (raw) => {
+    const s = stripTilde(raw).replace(/\s/g, '');
+    if (!s) return;
+    for (const part of s.split(/[\/／・、,]/)) {
+      if (!part) continue;
+      // 괄호: 넣은 것 · 뺀 것 둘 다
+      const withP = part.replace(/[()（）]/g, '');
+      const noP = part.replace(/[(（][^)）]*[)）]/g, '');
+      for (const v of [withP, noP]) if (v) out.add(v);
+    }
+  };
+  addVariants(g.word);
+  addVariants(g.reading);
+  // 끝의 だ·です는 예문에서 활용되어 빠지기 쉽다 (一方だ → 一方です·一方で)
+  for (const v of [...out]) if (/[だ]$/.test(v) && v.length > 2) out.add(v.slice(0, -1));
+  return [...out].sort((a, b) => b.length - a.length);
+}
+
+/** 예문 문자열을 [{ja, ko}] 로 */
+export function grammarExamples(g) {
+  return String(g.example ?? '')
+    .split(/\s*·\s*/)
+    .map((seg) => {
+      const i = seg.search(/[:：]/);
+      return i < 0 ? { ja: seg.trim(), ko: '' } : { ja: seg.slice(0, i).trim(), ko: seg.slice(i + 1).trim() };
+    })
+    .filter((e) => e.ja);
+}
+
+function seeded(str) {
+  let h = 2166136261;
+  for (const c of str) h = Math.imul(h ^ c.codePointAt(0), 16777619);
+  return () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return ((h ^= h >>> 16) >>> 0) / 4294967296;
+  };
+}
+
+const reEsc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** 예문에서 문법을 찾는 정규식들 — 앞에 있을수록 우선. 활용 어미(かけ→かけた)·한자 표기(はじめて→初めて)·앞 조사(はともかく→ならともかく)를 허용 */
+export function grammarPatterns(g) {
+  const pats = [];
+  const seen = new Set();
+  const push = (src, tail) => {
+    const k = src + tail;
+    if (!seen.has(k)) { seen.add(k); pats.push(new RegExp(src + tail)); }
+  };
+  const surfaces = grammarSurfaces(g);
+  for (const s of surfaces) push(reEsc(s), '');
+  const loose = [];
+  for (const s of surfaces) {
+    const vs = new Set([s]);
+    if (/^[てで]/.test(s)) vs.add((s[0] === 'て' ? 'で' : 'て') + s.slice(1));
+    if (/^(という|[はがをにとてで])/.test(s)) vs.add(s.replace(/^(という|[はがをにとてで])/, ''));
+    for (const v of vs) {
+      const [c] = [...v];
+      for (let cut = 0; cut <= 2; cut++) {
+        const t = v.slice(0, v.length - cut);
+        if (t.length < (cut ? 2 : 1)) continue;
+        loose.push([reEsc(t), cut]);
+        // 앞 1~2글자가 한자로 쓰인 경우 (はじめて→初めて, すむ→済む)
+        for (const h of [1, 2]) if (t.length > h && /^[ぁ-ゖ]+$/.test(t.slice(0, h))) loose.push(['[一-鿿]' + reEsc(t.slice(h)), cut]);
+      }
+      void c;
+    }
+  }
+  for (const [src] of loose.sort((a, b) => b[0].length - a[0].length)) push(src, '[ぁ-ゖ]*');
+  return pats;
+}
+
+/** 보기에 보일 모양 — 표제어 첫 번째 꼴, 괄호는 뺀다 (「~うえ(で)」→ うえで) */
+export function grammarLabel(g) {
+  return grammarParts(g)[0];
+}
+
+/** 표제어의 꼴들 — 앞 ~는 빼고 가운데 ~는 ～로 남긴다 (「~さえ~ば」→ さえ～ば), 괄호는 뺀다 */
+function grammarParts(g) {
+  return String(g.word ?? '')
+    .split(/\s*[\/／]\s*/)
+    .map((p) => p.trim().replace(/^[～〜~]+/, '').replace(/[～〜~]/g, '～').replace(/[()（）]/g, ''))
+    .filter(Boolean);
+}
+
+/** 정답 보기 — 예문에 실제로 쓰인 꼴과 가장 많이 겹치는 표제어 꼴 (「~うちに / ~ないうちに」+ないうちに → ないうちに) */
+function bestPart(g, blank) {
+  const norm = (t) => t.replace(/^[てで]/, 'て');
+  const b = norm(blank);
+  let best = grammarParts(g)[0];
+  let bestN = -1;
+  for (const p of grammarParts(g)) {
+    const last = norm(p.split('～').at(-1));
+    for (const q of [last, last.replace(/^(という|[はがをにと])/, '')]) {
+      let n = 0;
+      // 앞에서부터 겹치는 길이, 없으면 blank 안에 들어 있는 길이
+      while (n < q.length && n < b.length && q[n] === b[n]) n++;
+      if (!n && b.includes(q)) n = q.length - 0.5;
+      if (n > bestN) { bestN = n; best = p; }
+    }
+  }
+  return best;
+}
+
+/**
+ * 한 문법 → 빈칸 문제. items는 같은 섹션의 문법 전체(보기 후보).
+ * 반환: { before, after, ko, blank, choices: [id×4], answer: id } — 빈칸을 못 찾으면 null.
+ */
+export function grammarQuiz(g, items, salt = '') {
+  const exs = grammarExamples(g);
+  const pats = grammarPatterns(g);
+  let found = [];
+  for (let p = 0; p < pats.length && !found.length; p++) {
+    for (const e of exs) {
+      const m = pats[p].exec(e.ja);
+      if (m && m[0]) found.push({ e, s: m[0], at: m.index });
+    }
+  }
+  if (!found.length) return null;
+  const rnd = seeded(g.id + salt);
+  const pick = found[Math.floor(rnd() * found.length)];
+  // 보기 — 같은 첫 글자(から~ · もの~처럼 헷갈리기 쉬운 것)나 같은 끝 글자를 먼저, 모자라면 아무거나
+  const key = stripTilde(g.reading);
+  const others = items.filter((o) => o.id !== g.id && stripTilde(o.word) !== stripTilde(g.word));
+  const score = (o) => {
+    const r = stripTilde(o.reading);
+    return (r[0] === key[0] ? 2 : 0) + (r.at(-1) === key.at(-1) ? 1 : 0) + rnd();
+  };
+  const near = others.map((o) => ({ o, s: score(o) })).sort((a, b) => b.s - a.s);
+  const answerLabel = bestPart(g, pick.s);
+  const labels = new Set([answerLabel]);
+  const choices = [g];
+  for (const { o } of near) {
+    if (choices.length === 4) break;
+    const l = grammarLabel(o);
+    if (labels.has(l)) continue;
+    labels.add(l);
+    choices.push(o);
+  }
+  for (let i = choices.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [choices[i], choices[j]] = [choices[j], choices[i]];
+  }
+  return {
+    before: pick.e.ja.slice(0, pick.at),
+    after: pick.e.ja.slice(pick.at + pick.s.length),
+    blank: pick.s,
+    ko: pick.e.ko,
+    choices: choices.map((c) => c.id),
+    labels: choices.map((c) => (c === g ? answerLabel : grammarLabel(c))),
+    answer: g.id,
+  };
+}

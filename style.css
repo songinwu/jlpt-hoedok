@@ -371,3 +371,33 @@ h2 { margin: 24px 0 8px; color: var(--muted); font-size: 13px; font-weight: 700;
 .g-ex { margin: 6px 0 0; font-size: 16px; line-height: 1.5; }
 .g-memo { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
 .g-reading { margin: 0 0 -4px; font-size: 15px; color: var(--muted); }
+
+/* ── 문법 빈칸 문제 (2026-12-04) — 예문 + 4지선다, 고르면 해석·해설 ── */
+.card.gq { cursor: default; text-align: left; align-items: stretch; }
+.gq-q { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+.gq-sentence { margin: 0 0 16px; font-size: 22px; line-height: 1.6; font-weight: 600; word-break: break-all; }
+.gq-blank { color: var(--study); white-space: nowrap; }
+.gq-fill { color: var(--know); text-decoration: underline; text-underline-offset: 4px; }
+.gq-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.gq-choice {
+  display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 12px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); color: var(--text);
+  font: inherit; font-size: 17px; text-align: left; cursor: pointer;
+}
+.gq-choice:disabled { cursor: default; }
+.gq-no { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; background: var(--surface); color: var(--muted); }
+.gq-choice.right { border-color: var(--know); box-shadow: inset 0 0 0 1px var(--know); }
+.gq-choice.right .gq-no { background: var(--know); color: var(--know-ink); }
+.gq-choice.wrong { border-color: var(--weak); box-shadow: inset 0 0 0 1px var(--weak); }
+.gq-choice.wrong .gq-no { background: var(--weak); color: #fff; }
+.gq-choice.dim { opacity: 0.55; }
+.gq-back { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+.gq-verdict { margin: 0 0 8px; font-weight: 700; }
+.gq-verdict.ok { color: var(--know); }
+.gq-verdict.no { color: var(--weak); }
+.gq-tag { display: inline-block; margin-right: 8px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.gq-ko { margin: 0 0 8px; font-size: 16px; }
+.gq-notes ul { margin: 4px 0 8px; padding-left: 0; list-style: none; font-size: 14px; line-height: 1.7; }
+.gq-notes li.right { font-weight: 700; color: var(--know); }
+.gq-head { margin: 8px 0 0; font-size: 18px; font-weight: 700; }
+@media (max-width: 360px) { .gq-choices { grid-template-columns: 1fr; } }

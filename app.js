@@ -2,6 +2,7 @@ import {
   ASSUMED_MISS, REVIEW_SCOPES, SETS_PER_DAY, WEAK_ENTER, WEAK_LEAVE, answerReview, answerSet, answerWeak, buildIndex, ensureDeck,
   finishDate, focusBook, focusOn, mergeStates, trackOf, newState, openWeak, planNextSet, pruneState, restoreState, reviewCurrent, reviewIds, startReview, startSet,
   stats, syncPlan, today, unknownDeckIds, weakIds,
+  grammarQuiz,
 } from './core.js';
 import {
   createGichulGist, createGist, findGichulGist, findGist, gichulVersion, loadSyncCfg, pullGichul, pullRemote, pushGichul, pushRemote,
@@ -34,6 +35,7 @@ let grammarData = null; // grammar.json — 문법 150 섹션
 let state; // 진도 (localStorage)
 let undoStack = []; // { hash, snap } — 답하기 직전 상태 전체
 let revealed = false;
+let gqPick = null; // 문법 빈칸 문제에서 고른 보기 { id, i } — 지금 카드일 때만 유효
 let saveFailed = false;
 let afterNav = null; // 화면 이동이 끝난 뒤 띄울 창
 let lastSaved = null; // 마지막 저장 내용(updatedAt 제외) — 실제로 바뀌었을 때만 updatedAt을 올린다
@@ -497,7 +499,67 @@ function wordClass(word) {
   return n <= 3 ? 'xl' : n <= 6 ? 'lg' : n <= 9 ? 'md' : 'sm';
 }
 
+// 문법 빈칸 문제 — 섹션 문법 전체에서 보기를 뽑는다. 문법마다 한 번만 만든다.
+const quizCache = new Map();
+function quizOf(w) {
+  if (!w.form || !idx.grammar) return null;
+  if (!quizCache.has(w.id)) {
+    const items = idx.grammar.ids.map((id) => idx.byId.get(id)).filter(Boolean);
+    quizCache.set(w.id, grammarQuiz(w, items));
+  }
+  return quizCache.get(w.id);
+}
+
+function quizHtml(w, q, show) {
+  const pick = gqPick?.id === w.id ? gqPick.i : null;
+  const ans = q.choices.indexOf(q.answer);
+  const sentence = show
+    ? `${esc(q.before)}<span class="gq-fill">${esc(q.blank)}</span>${esc(q.after)}`
+    : `${esc(q.before)}<span class="gq-blank">（　　　）</span>${esc(q.after)}`;
+  const buttons = q.choices.map((id, i) => {
+    const cls = !show ? '' : i === ans ? ' right' : i === pick ? ' wrong' : ' dim';
+    return `<button class="gq-choice${cls}" data-act="gq-pick" data-i="${i}" ${show ? 'disabled' : ''}>
+      <span class="gq-no">${i + 1}</span><span lang="ja">${esc(q.labels[i])}</span></button>`;
+  }).join('');
+  const verdict = pick == null ? '' : pick === ans ? '<p class="gq-verdict ok">정답</p>' : `<p class="gq-verdict no">오답 — 정답은 ${ans + 1}번</p>`;
+  const notes = q.choices.map((id, i) => {
+    const o = idx.byId.get(id);
+    return `<li class="${i === ans ? 'right' : ''}"><b>${i + 1}번</b> <span lang="ja">「${esc(q.labels[i])}」</span> ${esc(o?.meaning ?? '')}</li>`;
+  }).join('');
+  const back = show
+    ? `<div class="back gq-back">
+        ${verdict}
+        ${q.ko ? `<p class="gq-ko"><span class="gq-tag">해석</span>${esc(q.ko)}</p>` : ''}
+        <div class="gq-notes"><span class="gq-tag">해설</span><ul>${notes}</ul></div>
+        <p class="gq-head" lang="ja">${esc(w.word)}</p>
+        <p class="g-form">접속 · ${esc(w.form)}</p>
+        ${w.example ? `<p class="g-ex" lang="ja">${esc(w.example)}</p>` : ''}
+        ${w.memo ? `<p class="g-memo">${esc(w.memo)}</p>` : ''}
+      </div>`
+    : '<p class="hint">빈칸에 들어갈 것을 고르세요 · 1~4</p>';
+  return `
+    <div class="card gq${show ? ' revealed' : ''}">
+      <p class="gq-q">次の文の（　）に入れるのに最もよいものは？</p>
+      <p class="gq-sentence" lang="ja">${sentence}</p>
+      <div class="gq-choices">${buttons}</div>
+      ${back}
+      ${show ? '<button class="speak" data-act="speak" aria-label="발음 듣기">🔊</button>' : ''}
+    </div>`;
+}
+
+function pickQuiz(i) {
+  const cur = currentEntry();
+  const q = cur && quizOf(cur.w);
+  if (!q || revealed || state.settings.glasses || i >= q.choices.length) return;
+  gqPick = { id: cur.w.id, i };
+  revealed = true;
+  render();
+  if (state.settings.autoSpeak) speak(cur.w.reading);
+}
+
 function cardHtml(w, show, tag) {
+  const q = quizOf(w);
+  if (q) return quizHtml(w, q, show);
   const noteJa = w.note && !HANGUL.test(w.note) ? `<p class="note" lang="ja">${esc(w.note)}</p>` : '';
   const level = idx.levelOf.get(w.id);
   const meta = [w.pos, level === '기출' || level === '한권' || level === '문법' ? '' : level, daysOf(w.id),
@@ -696,6 +758,7 @@ function doAnswer(known) {
     toast(e.type === 'weak-in' ? `약점 책에 추가: ${word}` : `약점 책 졸업 🎓 ${word}`);
   }
   revealed = false;
+  gqPick = null;
   if (!res.complete) {
     render();
     if (state.settings.autoSpeak && state.settings.glasses) speak(currentEntry()?.w.reading);
@@ -899,6 +962,7 @@ function loadGichul() {
 /** 기출 파일을 넣거나(obj) 빼고(null) 색인·덱을 다시 맞춘다. */
 function applyGichul(obj, { quiet = false } = {}) {
   idx = buildIndex(wordsData, obj, grammarData);
+  quizCache.clear();
   pruneState(state, idx);
   ensureDeck(state, idx);
   undoStack = [];
@@ -970,6 +1034,7 @@ function handleAct(act, el) {
       render();
       break;
     case 'flip': flip(); break;
+    case 'gq-pick': pickQuiz(Number(el.dataset.i)); break;
     case 'speak': speak(currentEntry()?.w.reading); break;
     case 'know': doAnswer(true); break;
     case 'study': doAnswer(false); break;
@@ -1056,7 +1121,9 @@ document.addEventListener('keydown', (e) => {
   if (e.repeat && e.code !== 'ArrowRight' && e.code !== 'ArrowLeft') return e.preventDefault();
   // e.key가 아니라 e.code로 본다 — 한글 입력 상태에서는 S가 'ㄴ', Z가 'ㅋ'로 들어와 안 먹었다
   const c = e.code;
-  if (c === 'Space' || c === 'Enter' || c === 'NumpadEnter' || c === 'ArrowDown') flip();
+  const digit = /^(Digit|Numpad)([1-4])$/.exec(c);
+  if (digit) pickQuiz(Number(digit[2]) - 1);
+  else if (c === 'Space' || c === 'Enter' || c === 'NumpadEnter' || c === 'ArrowDown') flip();
   else if (c === 'ArrowRight') doAnswer(true);
   else if (c === 'ArrowLeft') doAnswer(false);
   else if (c === 'KeyZ' || c === 'Backspace') undo();
