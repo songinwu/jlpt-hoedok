@@ -499,13 +499,24 @@ function wordClass(word) {
   return n <= 3 ? 'xl' : n <= 6 ? 'lg' : n <= 9 ? 'md' : 'sm';
 }
 
-// 문법 빈칸 문제 — 섹션 문법 전체에서 보기를 뽑는다. 문법마다 한 번만 만든다.
+// 문법 빈칸 문제 — 섹션 문법 전체에서 보기를 뽑는다. 보기 4개는 그대로, 순서는 카드가 나올 때마다 새로 섞는다
+// (답하면 doAnswer가 캐시를 지워서 다음에 나올 때 다시 섞인다).
 const quizCache = new Map();
 function quizOf(w) {
   if (!w.form || !idx.grammar) return null;
   if (!quizCache.has(w.id)) {
     const items = idx.grammar.ids.map((id) => idx.byId.get(id)).filter(Boolean);
-    quizCache.set(w.id, grammarQuiz(w, items));
+    const q = grammarQuiz(w, items);
+    if (q) {
+      const order = q.choices.map((_, i) => i);
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+      q.choices = order.map((i) => q.choices[i]);
+      q.labels = order.map((i) => q.labels[i]);
+    }
+    quizCache.set(w.id, q);
   }
   return quizCache.get(w.id);
 }
@@ -765,6 +776,7 @@ function doAnswer(known) {
   }
   revealed = false;
   gqPick = null;
+  quizCache.delete(cur.w.id); // 이 문법이 다시 나오면 보기 순서를 새로 섞는다
   if (!res.complete) {
     render();
     if (state.settings.autoSpeak && state.settings.glasses) speak(currentEntry()?.w.reading);
