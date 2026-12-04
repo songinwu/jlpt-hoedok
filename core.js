@@ -556,6 +556,42 @@ export function grammarSurfaces(g) {
   return [...out].sort((a, b) => b.length - a.length);
 }
 
+/** 「漢字{よみ}」 후리가나 표기를 뺀 글자만 */
+export function stripRuby(s) {
+  return String(s ?? '').replace(/\{[^}]*\}/g, '');
+}
+
+/** 「漢字{よみ}」를 [{base, rt?}] 조각으로 — rt가 있으면 base 위에 읽기를 단다 */
+export function rubySegments(s) {
+  const out = [];
+  const re = /([一-鿿々〆ヶ]+)\{([^}]*)\}/g;
+  let last = 0;
+  let m;
+  s = String(s ?? '');
+  while ((m = re.exec(s))) {
+    if (m.index > last) out.push({ base: s.slice(last, m.index) });
+    out.push({ base: m[1], rt: m[2] });
+    last = re.lastIndex;
+  }
+  if (last < s.length) out.push({ base: s.slice(last) });
+  return out;
+}
+
+/** 「…【さえ】…【ば】…」를 [{t, blank?}] 조각으로 */
+export function quizParts(s) {
+  const out = [];
+  const re = /【([^】]*)】/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(s))) {
+    if (m.index > last) out.push({ t: s.slice(last, m.index) });
+    out.push({ t: m[1], blank: true });
+    last = re.lastIndex;
+  }
+  if (last < s.length) out.push({ t: s.slice(last) });
+  return out;
+}
+
 /** 예문 문자열을 [{ja, ko}] 로 */
 export function grammarExamples(g) {
   return String(g.example ?? '')
@@ -647,18 +683,28 @@ function bestPart(g, blank) {
  * 반환: { before, after, ko, blank, choices: [id×4], answer: id } — 빈칸을 못 찾으면 null.
  */
 export function grammarQuiz(g, items, salt = '') {
-  const exs = grammarExamples(g);
-  const pats = grammarPatterns(g);
-  let found = [];
-  for (let p = 0; p < pats.length && !found.length; p++) {
-    for (const e of exs) {
-      const m = pats[p].exec(e.ja);
-      if (m && m[0]) found.push({ e, s: m[0], at: m.index });
-    }
-  }
-  if (!found.length) return null;
   const rnd = seeded(g.id + salt);
-  const pick = found[Math.floor(rnd() * found.length)];
+  let pick;
+  if (/【[^】]+】/.test(g.sentence ?? '')) {
+    // 문제용 예문이 따로 있으면 그것 — 【】가 빈칸, 漢字{よみ}가 후리가나
+    const parts = quizParts(g.sentence);
+    pick = { parts, s: parts.filter((p) => p.blank).map((p) => stripRuby(p.t)).join(''), ko: g.sentenceKo ?? '' };
+  } else {
+    const exs = grammarExamples(g);
+    const pats = grammarPatterns(g);
+    const found = [];
+    for (let p = 0; p < pats.length && !found.length; p++) {
+      for (const e of exs) {
+        const m = pats[p].exec(e.ja);
+        if (m && m[0]) found.push({ e, s: m[0], at: m.index });
+      }
+    }
+    if (!found.length) return null;
+    const f = found[Math.floor(rnd() * found.length)];
+    const parts = [{ t: f.e.ja.slice(0, f.at) }, { t: f.s, blank: true }, { t: f.e.ja.slice(f.at + f.s.length) }]
+      .filter((p) => p.t);
+    pick = { parts, s: f.s, ko: f.e.ko };
+  }
   // 보기 — 같은 첫 글자(から~ · もの~처럼 헷갈리기 쉬운 것)나 같은 끝 글자를 먼저, 모자라면 아무거나
   const key = stripTilde(g.reading);
   const others = items.filter((o) => o.id !== g.id && stripTilde(o.word) !== stripTilde(g.word));
@@ -681,11 +727,15 @@ export function grammarQuiz(g, items, salt = '') {
     const j = Math.floor(rnd() * (i + 1));
     [choices[i], choices[j]] = [choices[j], choices[i]];
   }
+  const first = pick.parts.findIndex((p) => p.blank);
+  const last = pick.parts.findLastIndex((p) => p.blank);
+  const plain = (ps) => ps.map((p) => stripRuby(p.t)).join('');
   return {
-    before: pick.e.ja.slice(0, pick.at),
-    after: pick.e.ja.slice(pick.at + pick.s.length),
+    parts: pick.parts,
+    before: plain(pick.parts.slice(0, first)),
+    after: plain(pick.parts.slice(last + 1)),
     blank: pick.s,
-    ko: pick.e.ko,
+    ko: pick.ko,
     choices: choices.map((c) => c.id),
     labels: choices.map((c) => (c === g ? answerLabel : grammarLabel(c))),
     answer: g.id,

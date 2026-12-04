@@ -2,7 +2,7 @@ import {
   ASSUMED_MISS, REVIEW_SCOPES, SETS_PER_DAY, WEAK_ENTER, WEAK_LEAVE, answerReview, answerSet, answerWeak, buildIndex, ensureDeck,
   finishDate, focusBook, focusOn, mergeStates, trackOf, newState, openWeak, planNextSet, pruneState, restoreState, reviewCurrent, reviewIds, startReview, startSet,
   stats, syncPlan, today, unknownDeckIds, weakIds,
-  grammarQuiz,
+  grammarQuiz, rubySegments,
 } from './core.js';
 import {
   createGichulGist, createGist, findGichulGist, findGist, gichulVersion, loadSyncCfg, pullGichul, pullRemote, pushGichul, pushRemote,
@@ -510,12 +510,18 @@ function quizOf(w) {
   return quizCache.get(w.id);
 }
 
+/** 「漢字{よみ}」 → 한자 위에 작은 읽기 */
+function rubyHtml(s) {
+  return rubySegments(s).map((g) => (g.rt ? `<ruby>${esc(g.base)}<rt>${esc(g.rt)}</rt></ruby>` : esc(g.base))).join('');
+}
+
 function quizHtml(w, q, show) {
   const pick = gqPick?.id === w.id ? gqPick.i : null;
   const ans = q.choices.indexOf(q.answer);
-  const sentence = show
-    ? `${esc(q.before)}<span class="gq-fill">${esc(q.blank)}</span>${esc(q.after)}`
-    : `${esc(q.before)}<span class="gq-blank">（　　　）</span>${esc(q.after)}`;
+  const sentence = q.parts
+    .map((p) => (!p.blank ? rubyHtml(p.t)
+      : show ? `<span class="gq-fill">${rubyHtml(p.t)}</span>` : '<span class="gq-blank">（　　　）</span>'))
+    .join('');
   const buttons = q.choices.map((id, i) => {
     const cls = !show ? '' : i === ans ? ' right' : i === pick ? ' wrong' : ' dim';
     return `<button class="gq-choice${cls}" data-act="gq-pick" data-i="${i}" ${show ? 'disabled' : ''}>

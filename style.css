@@ -375,7 +375,8 @@ h2 { margin: 24px 0 8px; color: var(--muted); font-size: 13px; font-weight: 700;
 /* ── 문법 빈칸 문제 (2026-12-04) — 예문 + 4지선다, 고르면 해석·해설 ── */
 .card.gq { cursor: default; text-align: left; align-items: stretch; }
 .gq-q { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
-.gq-sentence { margin: 0 0 16px; font-size: 22px; line-height: 1.6; font-weight: 600; word-break: break-all; }
+.gq-sentence { margin: 0 0 16px; font-size: 22px; line-height: 2.1; font-weight: 600; word-break: break-all; }
+.gq-sentence rt { font-size: 0.45em; font-weight: 400; color: var(--muted); }
 .gq-blank { color: var(--study); white-space: nowrap; }
 .gq-fill { color: var(--know); text-decoration: underline; text-underline-offset: 4px; }
 .gq-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
