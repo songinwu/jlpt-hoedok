@@ -61,7 +61,14 @@ export function buildIndex(data, gichul = null, grammar = null) {
       meaning: new Map(Object.entries(b.meaning ?? {})),
     }))
     .filter((b) => b.ids.length);
-  const focus = books.length ? { title: f.title ?? '집중 단어장', books, set: new Set(books.flatMap((b) => b.ids)) } : null;
+  // 약점 책 범위(set)는 두 책 단어만 — 아래 기출 섹션을 넣기 전에 정한다
+  const focusSet = new Set(books.flatMap((b) => b.ids));
+  // N2 기출 단어만 도는 섹션 (2026-12-04) — 시험 전에 기출 단어를 한 바퀴 돌리는 용도. 단어장 순서대로.
+  const gichulN2 = order.filter((id) => tags.get(id)?.some(([lv]) => lv === 'N2'));
+  if (books.length && gichulN2.length) {
+    books.unshift({ key: 'K2', label: '기출N2', title: 'N2 기출 단어', ids: gichulN2, set: new Set(gichulN2), day: new Map(), meaning: new Map() });
+  }
+  const focus = books.length ? { title: f.title ?? '집중 단어장', books, set: focusSet } : null;
   // 문법 (grammar.json, 공개) — 단어장(order)에는 넣지 않고 자기 섹션(트랙)에서만 돈다. 세트는 작게.
   let gram = null;
   grammar ??= gichul?.grammar ?? null; // 문법은 비공개 기출 파일 안에 있다 (2026-12-01부터)

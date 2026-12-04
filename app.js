@@ -423,7 +423,7 @@ function renderHome() {
   const weakCount = weakIds(state, idx).length;
   const focus = focusOn(state, idx);
   const sub = focus
-    ? `${esc(idx.focus.title)} ${idx.focus.books.map((b) => `${esc(b.key)} ${num(b.ids.length)}`).join(' · ')}만 보는 중`
+    ? `${esc(idx.focus.title)} ${idx.focus.books.map((b) => `${esc(b.label ?? b.key)} ${num(b.ids.length)}`).join(' · ')}만 보는 중`
     : `N5~N2 ${num(st.total - idx.extra)}단어${idx.extra ? ` + 기출 ${num(idx.extra)}` : ''}`;
   const sections = (focus
     ? idx.focus.books.map((b) => `<h2>${esc(b.title)}</h2>${setSection(b.key)}`).join('')
@@ -936,7 +936,7 @@ function showSettings() {
       ? `불러옴 — 기출 ${num(idx.tags.size)}개 (단어장에 없던 ${num(idx.extra)}개 추가). 새 단어 순서 맨 앞에 와요.`
       : 'PC에서 만든 기출 파일(gichul.json)을 불러오면 기출 단어가 먼저 나와요.'}
     동기화를 연결해 두면 다른 기기에도 자동으로 넘어가요(비공개 gist). 공개 저장소에는 올라가지 않아요.</p>
-    ${idx.focus ? `${check('focusOnly', `${esc(idx.focus.title)} 단어만 보기 (${idx.focus.books.map((b) => `${esc(b.key)} ${num(b.ids.length)}`).join(' · ')})`)}
+    ${idx.focus ? `${check('focusOnly', `${esc(idx.focus.title)} 단어만 보기 (${idx.focus.books.map((b) => `${esc(b.label ?? b.key)} ${num(b.ids.length)}`).join(' · ')})`)}
     <p class="help">켜 두면 목록에 책마다 세트가 따로 생기고, DAY 순서로 새 단어가 나와요. 넘어온 단어·헷갈림은 그 책 단어로만, 약점 책은 두 책 단어로만 나와요.
     끄면 전체 단어장 세트로 돌아가고, 각자 어디까지 봤는지는 따로 저장돼요.</p>` : ''}
     <div class="row-btns">
@@ -998,7 +998,7 @@ async function importGichul(file) {
     localStorage.setItem(GICHUL_KEY, text);
     applyGichul(obj);
     syncNow({ gichul: true }); // 다른 기기로도 올린다 (더 새 파일일 때만)
-    toast(`기출 ${num(idx.tags.size)}개${idx.focus ? ` + ${idx.focus.title} ${idx.focus.books.map((b) => `${b.key} ${num(b.ids.length)}`).join(' · ')}` : ''}를 불러왔어요`);
+    toast(`기출 ${num(idx.tags.size)}개${idx.focus ? ` + ${idx.focus.title} ${idx.focus.books.map((b) => `${b.label ?? b.key} ${num(b.ids.length)}`).join(' · ')}` : ''}를 불러왔어요`);
   } catch {
     toast('기출 파일이 아니거나 저장하지 못했어요');
   }
