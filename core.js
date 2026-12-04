@@ -659,6 +659,46 @@ function grammarParts(g) {
     .filter(Boolean);
 }
 
+/**
+ * 문제용 예문(sentence)의 정답 보기 — 빈칸 글자와 가장 잘 맞는 표제어 꼴.
+ * 후보: 각 꼴 × 괄호 넣음/뺌 × 앞 た·て 붙임/뗌(동사 활용 쪽에 붙은 글자). 점수 = 2×공통 부분수열 − 후보 길이.
+ * 같은 행 가나(す↔し, る↔れ)는 활용으로 바뀐 글자라 0.6만큼 맞은 것으로 친다.
+ * 예) 빈칸 ことにした → ことにする (ことになる 아님) · 빈칸 として → として (としては 아님)
+ */
+const KANA_ROWS = ['あいうえお', 'かきくけこ', 'がぎぐげご', 'さしすせそ', 'ざじずぜぞ', 'たちつてと', 'だぢづでど',
+  'なにぬねの', 'はひふへほ', 'ばびぶべぼ', 'ぱぴぷぺぽ', 'まみむめも', 'らりるれろ', 'わを'];
+const rowOf = (c) => KANA_ROWS.findIndex((r) => r.includes(c));
+function sentenceLabel(g, blank) {
+  const eq = (x, y) => (x === y ? 1 : rowOf(x) >= 0 && rowOf(x) === rowOf(y) ? 0.6 : 0);
+  const lcs = (a, b) => {
+    const dp = Array(b.length + 1).fill(0);
+    for (const ca of a) {
+      let prev = 0;
+      for (let j = 1; j <= b.length; j++) {
+        const t = dp[j];
+        const e = eq(ca, b[j - 1]);
+        dp[j] = Math.max(dp[j], dp[j - 1], e ? prev + e : 0);
+        prev = t;
+      }
+    }
+    return dp[b.length];
+  };
+  const raws = String(g.word ?? '').split(/\s*[\/／]\s*/)
+    .map((p) => p.trim().replace(/^[～〜~]+/, '').replace(/[～〜~]/g, '～')).filter(Boolean);
+  let best = grammarParts(g)[0];
+  let bestS = -Infinity;
+  for (const raw of raws) {
+    const forms = new Set([raw.replace(/[()（）]/g, ''), raw.replace(/[(（][^)）]*[)）]/g, '')]);
+    for (const f of [...forms]) if (/^[たて]./.test(f)) forms.add(f.slice(1));
+    for (const f of forms) {
+      if (!f) continue;
+      const s = 2 * lcs(f.replace(/～/g, ''), blank) - f.replace(/～/g, '').length;
+      if (s > bestS) { bestS = s; best = f; }
+    }
+  }
+  return best;
+}
+
 /** 정답 보기 — 예문에 실제로 쓰인 꼴과 가장 많이 겹치는 표제어 꼴 (「~うちに / ~ないうちに」+ないうちに → ないうちに) */
 function bestPart(g, blank) {
   const norm = (t) => t.replace(/^[てで]/, 'て');
@@ -688,7 +728,7 @@ export function grammarQuiz(g, items, salt = '') {
   if (/【[^】]+】/.test(g.sentence ?? '')) {
     // 문제용 예문이 따로 있으면 그것 — 【】가 빈칸, 漢字{よみ}가 후리가나
     const parts = quizParts(g.sentence);
-    pick = { parts, s: parts.filter((p) => p.blank).map((p) => stripRuby(p.t)).join(''), ko: g.sentenceKo ?? '' };
+    pick = { parts, s: parts.filter((p) => p.blank).map((p) => stripRuby(p.t)).join(''), ko: g.sentenceKo ?? '', fromSentence: true };
   } else {
     const exs = grammarExamples(g);
     const pats = grammarPatterns(g);
@@ -713,7 +753,7 @@ export function grammarQuiz(g, items, salt = '') {
     return (r[0] === key[0] ? 2 : 0) + (r.at(-1) === key.at(-1) ? 1 : 0) + rnd();
   };
   const near = others.map((o) => ({ o, s: score(o) })).sort((a, b) => b.s - a.s);
-  const answerLabel = bestPart(g, pick.s);
+  const answerLabel = pick.fromSentence ? sentenceLabel(g, pick.s) : bestPart(g, pick.s);
   const labels = new Set([answerLabel]);
   const choices = [g];
   for (const { o } of near) {
