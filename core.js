@@ -501,8 +501,23 @@ export function syncPlan(local, remote, base) {
   return 'none';
 }
 
+// 덱 하나(전체 덱 또는 tracks.N2 등)가 얼마나 나아갔나 — 끝낸 세트 수, 덱 위치, 세트 안 진행 순으로 비교
+const DECK_FIELDS = ['deck', 'set', 'carry', 'prevSet', 'missLog', 'setsDone'];
+function deckRank(t) {
+  if (!t) return [-1];
+  return [t.setsDone ?? 0, t.deck?.next ?? 0, t.set ? 1 : 0, t.set?.pass ?? 0, Object.keys(t.set?.seen ?? {}).length];
+}
+function rankGreater(a, b) {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
+  }
+  return false;
+}
+
 /**
- * 두 기기 진도 합치기. 세트·리뷰·약점 책 진행과 덱 위치는 나중에 바뀐 쪽을 그대로 쓰고,
+ * 두 기기 진도 합치기. 리뷰·약점 책 진행은 나중에 바뀐 쪽을 쓰고,
+ * 덱 진행(전체 덱과 N3·N2·문법 덱 각각)은 더 나아간 쪽을 쓴다 — 오래 안 연 기기가 앱을 열기만 해도
+ * updatedAt이 새것이 되어 다른 기기 진도를 통째로 되돌린 일이 있었다 (2026-12-04 01:26, N2 1125→602).
  * 단어 기록은 단어마다 나중 기록(at)을, 날짜별 기록은 칸마다 큰 값을 쓴다.
  */
 export function mergeStates(local, remote) {
@@ -510,6 +525,13 @@ export function mergeStates(local, remote) {
   const R = restoreState(remote);
   const [base, other] = (R.updatedAt ?? 0) > (L.updatedAt ?? 0) ? [R, L] : [L, R];
   const out = structuredClone(base);
+  if (rankGreater(deckRank(other), deckRank(out))) {
+    for (const f of DECK_FIELDS) if (f in other) out[f] = structuredClone(other[f]);
+  }
+  for (const [k, t] of Object.entries(other.tracks ?? {})) {
+    out.tracks ??= {};
+    if (rankGreater(deckRank(t), deckRank(out.tracks[k]))) out.tracks[k] = structuredClone(t);
+  }
   for (const [id, w] of Object.entries(other.words)) {
     const mine = out.words[id];
     if (!mine || (w.at ?? 0) > (mine.at ?? 0)) out.words[id] = { ...w };
